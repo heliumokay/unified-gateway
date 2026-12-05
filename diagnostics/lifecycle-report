@@ -1,0 +1,13 @@
+#!/usr/bin/python3 -I
+"""Fixed entry point; no user-controlled imports, SQL or child commands."""
+import json
+from pathlib import Path
+import sys
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+from gateway_evidence.cli import main
+try:
+    raise SystemExit(main())
+except Exception as exc:
+    # Never expose database paths, parameters, raw bodies or credentials.
+    print(json.dumps({'error':'diagnostic_unavailable','error_class':type(exc).__name__,'business_success':False}))
+    raise SystemExit(2)

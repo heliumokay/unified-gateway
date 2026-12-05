@@ -1,0 +1,45 @@
+{
+  "api": {
+    "listen_addr": "127.0.0.1",
+    "listen_port": 8000,
+    "primary_control_addr": "127.0.0.1",
+    "primary_control_port": 8081,
+    "public_model_id": "unified-gateway"
+  },
+  "budget": {
+    "request_seconds": 1200,
+    "primary_phase_max_seconds": 1200,
+    "semantic_phase_max_seconds": 300,
+    "finalize_reserve_seconds": 120,
+    "transport_guard_seconds": 15,
+    "agent_run_idle_seconds": 86400,
+    "agent_run_retention_seconds": 604800,
+    "transaction_retention_seconds": 3600,
+    "stream_heartbeat_seconds": 15
+  },
+  "limits": {
+    "max_request_bytes": 67108864,
+    "max_response_bytes": 33554432,
+    "max_active_transactions": 64,
+    "max_pending_per_worker": 1
+  },
+  "execution": {
+    "inbound": {
+      "context_ceiling_tokens": 65536,
+      "worker_limit": 2
+    },
+    "primary": {
+      "context_ceiling_tokens": 262144,
+      "worker_limit": 4
+    },
+    "outbound": {
+      "context_ceiling_tokens": 65536,
+      "worker_limit": 2
+    }
+  },
+  "storage": {
+    "primary_state_dir": "state/primary",
+    "inbound_runtime_dir": "run/inbound",
+    "primary_runtime_dir": "run/primary"
+  }
+}

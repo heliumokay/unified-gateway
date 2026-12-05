@@ -1,0 +1,32 @@
+[Unit]
+Description=Unified Gateway lifecycle-collector
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+KillMode=control-group
+User=unified-gateway-lifecycle
+Group=unified-gateway-lifecycle
+SupplementaryGroups=unified-gateway-inbound
+LoadCredential=inbound-export.key:/etc/unified-gateway/credentials/inbound-export.key
+LoadCredential=ledger-export.key:/etc/unified-gateway/credentials/ledger-export.key
+ExecStart=/opt/unified-gateway/.venv/bin/python -B /opt/unified-gateway/src/lifecycle/lifecycle_collector.py --config /etc/unified-gateway/collector.json
+StateDirectory=unified-gateway/lifecycle
+StateDirectoryMode=0700
+ReadWritePaths=/var/lib/unified-gateway/lifecycle
+ReadOnlyPaths=/var/lib/unified-gateway/intake
+# Collection uses the authenticated HTTP export and the configured data sources.
+TemporaryFileSystem=/run/unified-gateway:ro
+InaccessiblePaths=/var/lib/unified-gateway/primary /var/lib/unified-gateway/raw-archive
+TimeoutStopSec=8
+
+[Install]
+WantedBy=multi-user.target

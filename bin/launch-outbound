@@ -1,0 +1,27 @@
+#!/usr/bin/env python3
+"""Start the optional shadow reviewer on a local Unix socket."""
+import os
+import sys
+
+from runtime_config import CONFIG_DIR, INSTALL_ROOT, _credential, _load, _role
+
+
+def main():
+    site, _, contracts = _load()
+    program = INSTALL_ROOT / "src/outbound/p2_outbound_service.py"
+    directory = (CONFIG_DIR / site.get("OUTBOUND_RUNTIME_DIR", "run/outbound")).resolve()
+    directory.mkdir(mode=0o700, exist_ok=True, parents=True)
+    env = {
+        **os.environ,
+        "PYTHONPATH": os.pathsep.join(str(INSTALL_ROOT / path) for path in ("src/outbound", "src/shared")),
+        "P2_SHADOW_SOCKET": str(directory / "outbound.sock"),
+        "P2_SHADOW_RESULTS": str(directory / "shadow-results.jsonl"),
+        "P2_OUTBOUND_LLM_URL": site["OUTBOUND_LLM_URL"],
+        "P2_OUTBOUND_MODEL_ID": _role(contracts, "outbound")["model_id"],
+        "P2_SHADOW_HMAC_KEY_FILE": _credential("p2-shadow-hmac.key"),
+    }
+    os.execve(sys.executable, [sys.executable, "-B", str(program)], env)
+
+
+if __name__ == "__main__":
+    main()

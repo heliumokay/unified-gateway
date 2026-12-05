@@ -1,0 +1,27 @@
+[Unit]
+Description=Unified Gateway raw-archive
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+KillMode=control-group
+User=unified-gateway-archive
+Group=ugw-archive-producers
+RuntimeDirectory=unified-gateway-raw-archive
+RuntimeDirectoryMode=0750
+LoadCredential=raw-archive.key:/etc/unified-gateway/credentials/raw-archive.key
+ExecStart=/opt/unified-gateway/.venv/bin/python -I -B /opt/unified-gateway/src/archive/raw_archive_daemon.py --root /var/lib/unified-gateway/raw-archive --socket /run/unified-gateway-raw-archive/capture.sock --key-file /run/credentials/unified-gateway-raw-archive.service/raw-archive.key
+ReadWritePaths=/var/lib/unified-gateway/raw-archive
+InaccessiblePaths=/var/lib/unified-gateway/primary /var/lib/unified-gateway/intake /var/lib/unified-gateway/lifecycle
+TimeoutStopSec=10
+
+[Install]
+WantedBy=multi-user.target

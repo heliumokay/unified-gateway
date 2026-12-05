@@ -1,0 +1,27 @@
+#!/usr/bin/env python3
+"""Create a private Gateway site with an editable configuration and unique credentials."""
+import os
+import secrets
+
+from runtime_config import CONFIG_DIR, INSTALL_ROOT
+
+
+def main():
+    os.umask(0o077)
+    example = (INSTALL_ROOT / "config/gateway.env.example").read_bytes()
+    try:
+        CONFIG_DIR.mkdir(mode=0o700, parents=True, exist_ok=False)
+    except FileExistsError:
+        raise SystemExit(f"Site already exists: {CONFIG_DIR}. Existing settings and keys were preserved.")
+    for name in ("credentials", "state/primary", "run/primary", "run/inbound"):
+        (CONFIG_DIR / name).mkdir(mode=0o700, parents=True)
+    (CONFIG_DIR / "gateway.env").write_bytes(example)
+    for name in ("context-contract.key", "p2-shadow-hmac.key", "inbound-export.key", "ledger-export.key"):
+        (CONFIG_DIR / "credentials" / name).write_text(secrets.token_hex(32) + "\n", encoding="ascii")
+    (CONFIG_DIR / "primary.env").write_text(f"GATEWAY_LEDGER_EXPORT_EPOCH={secrets.token_hex(16)}\n", encoding="ascii")
+    (CONFIG_DIR / "credentials/raw-archive.key").write_bytes(secrets.token_bytes(32))
+    print(f"Site created. Edit {CONFIG_DIR / 'gateway.env'} and probe your backends.")
+
+
+if __name__ == "__main__":
+    main()

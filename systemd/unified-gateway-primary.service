@@ -1,0 +1,41 @@
+[Unit]
+Description=Unified Gateway primary
+After=network-online.target
+Wants=network-online.target
+After=unified-gateway-outbound.service
+After=unified-gateway-raw-archive.service
+
+[Service]
+Type=simple
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+KillMode=control-group
+User=unified-gateway-primary
+Group=unified-gateway-primary
+WorkingDirectory=/opt/unified-gateway/src/primary
+Environment=UNIFIED_GATEWAY_ROOT=/opt/unified-gateway
+Environment=UNIFIED_GATEWAY_CONFIG_DIR=/etc/unified-gateway
+Environment=GATEWAY_LEDGER_EXPORT_TOKEN_FILE=%d/ledger-export.key
+EnvironmentFile=-/etc/unified-gateway/primary.env
+LoadCredential=context-contract.key:/etc/unified-gateway/credentials/context-contract.key
+SupplementaryGroups=unified-gateway ugw-archive-producers
+LoadCredential=ledger-export.key:/etc/unified-gateway/credentials/ledger-export.key
+ExecStartPre=/opt/unified-gateway/.venv/bin/python -B /opt/unified-gateway/bin/probe-endpoints.py --config /etc/unified-gateway/gateway.env --expected /etc/unified-gateway/endpoint-contracts.json
+ExecStart=/opt/unified-gateway/.venv/bin/python -B /opt/unified-gateway/bin/launch-primary
+RuntimeDirectory=unified-gateway/primary
+RuntimeDirectoryMode=0700
+TimeoutStartSec=180
+TimeoutStopSec=30
+LoadCredential=p2-shadow-hmac.key:/etc/unified-gateway/credentials/p2-shadow-hmac.key
+StateDirectory=unified-gateway/primary
+StateDirectoryMode=0700
+ReadWritePaths=/run/unified-gateway/primary /var/lib/unified-gateway/primary
+InaccessiblePaths=/var/lib/unified-gateway/lifecycle /var/lib/unified-gateway/raw-archive
+
+[Install]
+WantedBy=multi-user.target

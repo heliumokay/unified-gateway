@@ -1,0 +1,53 @@
+#!/usr/bin/python3
+"""Local root diagnostic client. No forwarding, replay, write or model request."""
+import argparse
+import http.client
+import json
+import os
+from pathlib import Path
+import re
+import sys
+from urllib.parse import quote
+
+SITE = Path(os.environ.get('UNIFIED_GATEWAY_CONFIG_DIR', '/etc/unified-gateway'))
+KEY = Path(os.environ.get('GATEWAY_LEDGER_EXPORT_TOKEN_FILE', SITE / 'credentials/ledger-export.key'))
+
+
+def observe(run_step_id):
+    if not isinstance(run_step_id, str) or not re.fullmatch(r'[A-Za-z0-9._:/-]{1,256}', run_step_id):
+        raise ValueError('invalid_run_step_id')
+    with KEY.open('rb') as f:
+        token = f.read(130).strip().decode('ascii')
+    if not re.fullmatch(r'[a-f0-9]{64}', token):
+        raise ValueError('invalid_credential')
+    c = http.client.HTTPConnection('127.0.0.1', int(os.environ.get('GATEWAY_PRIMARY_CONTROL_PORT', '8081')), timeout=2)
+    try:
+        c.request('GET', '/admin/run-snapshot?run_step_id='+quote(run_step_id, safe=''),
+                  headers={'Authorization': 'Bearer '+token})
+        r = c.getresponse()
+        body = r.read(524289)
+        if r.status != 200 or len(body) > 524288:
+            raise ValueError('snapshot_unavailable')
+        result = json.loads(body)
+        if result.get('protocol') != 'run-state-observation/1' or result.get('snapshot', {}).get('run_step_id') != run_step_id:
+            raise ValueError('snapshot_protocol')
+        return result
+    finally:
+        c.close()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--run-step-id', required=True)
+    args = parser.parse_args()
+    if os.geteuid() != 0:
+        print(json.dumps({'error': 'sudo_required'})); return 1
+    try:
+        result = observe(args.run_step_id)
+    except Exception:
+        print(json.dumps({'error': 'snapshot_unavailable'})); return 1
+    print(json.dumps(result, sort_keys=True, indent=2))
+    return 0
+
+
+if __name__ == '__main__': sys.exit(main())

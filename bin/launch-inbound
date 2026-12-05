@@ -1,0 +1,20 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import os
+import sys
+
+from runtime_config import INSTALL_ROOT, inbound_environment
+
+
+env = dict(os.environ)
+env.update(inbound_environment())
+python = sys.executable
+argv = [
+    str(python), "-m", "uvicorn", "gateway.entrypoint:app",
+    "--app-dir", str(INSTALL_ROOT / "src/inbound"),
+    "--host", env["PROXY_HOST"], "--port", env["PROXY_PORT"],
+    "--workers", "1", "--log-level", "info",
+]
+os.chdir(INSTALL_ROOT / "src/inbound")
+os.execve(str(python), argv, env)

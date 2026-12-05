@@ -1,0 +1,29 @@
+#!/usr/bin/python3 -I
+"""Fixed release-owned read-only tool launcher; no alternate interpreter fallback."""
+import json
+import os
+from pathlib import Path
+import sys
+
+TARGETS={'lifecycle-report':'diagnostics/lifecycle-report',
+         'lifecycle-trace':'src/lifecycle/lifecycle-trace',
+         'lifecycle-evidence':'src/lifecycle/lifecycle_evidence.py',
+         'lifecycle-archive':'src/archive/lifecycle-archive'}
+
+def main():
+    script=Path(__file__).resolve();root=script.parents[1]
+    program=root/TARGETS[script.name];python=root/'.venv/bin/python'
+    if not python.is_file() or not program.is_file():
+        raise ValueError('complete_release_required')
+    if os.geteuid()==0:
+        for path in (root,*root.parents,root/'.venv',root/'.venv/bin',python,program,program.parent):
+            info=path.stat()
+            if info.st_uid!=0 or info.st_mode & 0o022:
+                raise PermissionError('trusted_release_required')
+    os.execv(str(python),[str(python),'-I','-B',str(program),*sys.argv[1:]])
+
+if __name__=='__main__':
+    try:main()
+    except Exception:
+        print(json.dumps({'error':'release_tool_unavailable','business_success':False}))
+        raise SystemExit(2)

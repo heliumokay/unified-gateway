@@ -1,0 +1,34 @@
+[Unit]
+Description=Unified Gateway outbound
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+KillMode=control-group
+User=unified-gateway-outbound
+Group=unified-gateway
+WorkingDirectory=/opt/unified-gateway/src/outbound
+Environment=UNIFIED_GATEWAY_ROOT=/opt/unified-gateway
+Environment=UNIFIED_GATEWAY_CONFIG_DIR=/etc/unified-gateway
+EnvironmentFile=-/etc/unified-gateway/outbound.env
+LoadCredential=p2-shadow-hmac.key:/etc/unified-gateway/credentials/p2-shadow-hmac.key
+UMask=0007
+ExecStart=/opt/unified-gateway/.venv/bin/python -B /opt/unified-gateway/bin/launch-outbound
+RuntimeDirectory=unified-gateway/outbound
+RuntimeDirectoryMode=0770
+ReadWritePaths=/run/unified-gateway/outbound
+# Mount only the shadow service's own socket directory into its namespace.
+TemporaryFileSystem=/run/unified-gateway:ro
+BindPaths=/run/unified-gateway/outbound
+InaccessiblePaths=/var/lib/unified-gateway/primary /var/lib/unified-gateway/lifecycle
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target

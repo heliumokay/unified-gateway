@@ -1,0 +1,53 @@
+#!/usr/bin/python3 -I
+"""Privileged launch only; the query runs without network/source access."""
+import importlib.util
+import os
+from pathlib import Path
+import subprocess
+import sys
+sys.dont_write_bytecode = True
+
+ROOT = Path(__file__).resolve().parent
+spec = importlib.util.spec_from_file_location('lifecycle_query', ROOT / 'lifecycle_query.py')
+query = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(query)
+
+def command(args):
+    query.validate(args)
+    normalized = ['--status'] if args.status else [
+        '--'+key.replace('_','-') for key in query.SELECTORS if getattr(args,key) is not None]
+    if not args.status:
+        normalized += [next(getattr(args,key) for key in query.SELECTORS if getattr(args,key) is not None)]
+    normalized += ['--view',args.view,'--limit',str(args.limit)]
+    if args.cursor: normalized += ['--cursor',args.cursor]
+    properties = [
+        'NoNewPrivileges=yes','PrivateTmp=yes','PrivateNetwork=yes','ProtectSystem=strict',
+        'ProtectHome=yes','ProtectKernelTunables=yes','ProtectKernelModules=yes',
+        'ProtectControlGroups=yes','RestrictSUIDSGID=yes','LockPersonality=yes',
+        'ReadOnlyPaths=/var/lib/unified-gateway/lifecycle',
+        'InaccessiblePaths=/var/lib/unified-gateway/primary /var/lib/unified-gateway/intake /run/unified-gateway /run/credentials /proc',
+        'RestrictAddressFamilies=AF_UNIX','MemoryMax=64M','CPUQuota=10%','TasksMax=8',
+        'RuntimeMaxSec=5','TimeoutStopSec=1','KillMode=control-group','UMask=0077',
+        'Nice=10','IOSchedulingClass=idle',
+        'Environment=LIFECYCLE_QUERY_DB='+query.DB,
+    ]
+    cmd = ['/usr/bin/systemd-run','--quiet','--wait','--pipe','--collect',
+           '--unit=unified-gateway-lifecycle-query',
+           '--uid=unified-gateway-lifecycle','--gid=unified-gateway-lifecycle']
+    for p in properties: cmd += ['--property='+p]
+    return cmd+[sys.executable,'-I','-B',str(ROOT/'lifecycle_query.py')]+normalized
+
+def main():
+    args = query.parser().parse_args()
+    try:
+        query.validate(args)
+        if os.geteuid() != 0:
+            raise query.QueryError('sudo_required_for_readonly_sandbox')
+        # No caller environment or export credential is forwarded to the child.
+        return subprocess.run(command(args), env={'PATH':'/usr/bin:/bin','LANG':'C.UTF-8'}).returncode
+    except query.QueryError as exc:
+        print(query.canonical({'protocol':query.PROTOCOL,'error':str(exc),'behavior_authority':False}))
+        return 2
+
+if __name__ == '__main__':
+    sys.exit(main())

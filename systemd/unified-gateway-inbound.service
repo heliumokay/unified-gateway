@@ -1,0 +1,38 @@
+[Unit]
+Description=Unified Gateway inbound
+After=network-online.target
+Wants=network-online.target
+Requires=unified-gateway-primary.service
+After=unified-gateway-primary.service
+After=unified-gateway-raw-archive.service
+
+[Service]
+Type=simple
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+KillMode=control-group
+User=unified-gateway-inbound
+Group=unified-gateway-inbound
+WorkingDirectory=/opt/unified-gateway/src/inbound
+Environment=UNIFIED_GATEWAY_ROOT=/opt/unified-gateway
+Environment=UNIFIED_GATEWAY_CONFIG_DIR=/etc/unified-gateway
+EnvironmentFile=-/etc/unified-gateway/inbound.env
+LoadCredential=context-contract.key:/etc/unified-gateway/credentials/context-contract.key
+SupplementaryGroups=unified-gateway ugw-archive-producers
+LoadCredential=inbound-export.key:/etc/unified-gateway/credentials/inbound-export.key
+ExecStartPre=/opt/unified-gateway/.venv/bin/python -B /opt/unified-gateway/bin/probe-endpoints.py --config /etc/unified-gateway/gateway.env --expected /etc/unified-gateway/endpoint-contracts.json
+ExecStart=/opt/unified-gateway/.venv/bin/python -B /opt/unified-gateway/bin/launch-inbound
+RuntimeDirectory=unified-gateway/inbound
+RuntimeDirectoryMode=0700
+TimeoutStartSec=180
+TimeoutStopSec=30
+ReadWritePaths=/run/unified-gateway/inbound /var/lib/unified-gateway/intake
+InaccessiblePaths=/var/lib/unified-gateway/primary /var/lib/unified-gateway/lifecycle /var/lib/unified-gateway/raw-archive
+
+[Install]
+WantedBy=multi-user.target

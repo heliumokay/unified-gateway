@@ -1,0 +1,30 @@
+#!/usr/bin/env python3
+"""Start Primary and its progress observer using the active Python environment."""
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+from runtime_config import INSTALL_ROOT, primary_environment
+
+
+def main():
+    env = {**os.environ, **primary_environment(), "P3_PROGRESS_PARENT_PID": str(os.getpid())}
+    runtime = Path(env["GATEWAY_RUNTIME_DIR"])
+    runtime.mkdir(mode=0o700, parents=True, exist_ok=True)
+    program = INSTALL_ROOT / "src/primary/primary_controller.py"
+    os.chdir(program.parent)
+    observer_cmd = [sys.executable, "-B", "-m", "semantic_progress_observer"]
+    if lock_tool := shutil.which("flock"):
+        observer_cmd = [lock_tool, "-n", env["P3_PROGRESS_OBSERVER_LOCK"], *observer_cmd]
+    observer = subprocess.Popen(observer_cmd, env=env)
+    try:
+        os.execve(sys.executable, [sys.executable, "-B", str(program)], env)
+    finally:
+        observer.terminate()
+        observer.wait(timeout=5)
+
+
+if __name__ == "__main__":
+    main()

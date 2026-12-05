@@ -1,0 +1,11 @@
+{
+  "db_path": "/var/lib/unified-gateway/lifecycle/metadata.db",
+  "sources": [
+    {
+      "name": "primary",
+      "kind": "primary",
+      "port": 8081,
+      "token_file": "/run/credentials/unified-gateway-lifecycle-collector.service/ledger-export.key"
+    }
+  ]
+}

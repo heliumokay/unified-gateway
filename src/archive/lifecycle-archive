@@ -1,0 +1,113 @@
+#!/usr/bin/python3 -I
+"""Root launcher; all SQLite reads and decryption run as the archive account.
+
+Default output is metadata only. Raw bytes require explicit --export and are
+written to an exclusive 0600 file, never emitted into terminal output.
+"""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import pwd
+import re
+import sqlite3
+import subprocess
+import sys
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+from raw_archive_store import decrypt
+
+ROOT=Path('/var/lib/unified-gateway/raw-archive')
+KEY=Path('/etc/unified-gateway/credentials/raw-archive.key')
+ACCOUNT='unified-gateway-archive'
+SELECTORS={'edge_transaction_id','request_id','run_step_id','transaction_id'}
+
+def query(args):
+    c=sqlite3.connect((ROOT/'index.db').as_uri()+'?mode=ro',uri=True,timeout=.5)
+    c.row_factory=sqlite3.Row
+    c.execute('PRAGMA query_only=ON')
+    try:
+        if args.status:
+            return {'counts':[dict(r) for r in c.execute('SELECT role,stage,state,count(*) AS count FROM artifacts GROUP BY role,stage,state')],
+                    'producers':[dict(r) for r in c.execute('SELECT * FROM producers ORDER BY observed_at_ms DESC LIMIT 32')],
+                    'retention':'no_automatic_deletion','coverage':'best_effort; complete artifacts only prove observed boundary bytes'}
+        if args.export:
+            row=c.execute('SELECT * FROM artifacts WHERE artifact_id=?',(args.export,)).fetchone()
+            if not row or row['state']!='complete': raise ValueError('complete_artifact_required')
+            key=sys.stdin.buffer.read(33)
+            if len(key)!=32: raise ValueError('key_length')
+            path=ROOT/'objects'/(args.export+'.gra')
+            if path.stat().st_size>300*1024*1024: raise ValueError('export_size_limit')
+            if hashlib.sha256(path.read_bytes()).hexdigest()!=row['file_sha256']:
+                raise ValueError('archive_file_hash')
+            header,body,footer=decrypt(path,args.export,key)
+            if (header['role']!=row['role'] or header['stage']!=row['stage'] or
+                header['metadata']!=json.loads(row['metadata']) or footer['stored_sha256']!=row['sha256']):
+                raise ValueError('archive_index_binding')
+            sys.stdout.buffer.write(body)
+            return None
+        field=next(k for k in SELECTORS if getattr(args,k) is not None)
+        value=getattr(args,field)
+        # Original Edge -> same publication transaction is an explicit relation,
+        # not a merge of all requests sharing a client request-id.
+        rows=c.execute(f'''SELECT artifact_id,role,stage,edge_transaction_id,request_id,
+            transaction_id,run_step_id,state,created_at_ms,closed_at_ms,bytes,sha256,footer
+            FROM artifacts WHERE {field}=? OR transaction_id IN
+              (SELECT transaction_id FROM artifacts WHERE {field}=? AND transaction_id IS NOT NULL)
+            ORDER BY created_at_ms,artifact_id LIMIT 201''',(value,value)).fetchall()
+        return {'selector':{field:value},'artifacts':[dict(r) for r in rows[:200]],'has_more':len(rows)>200,
+                'absence_means':'not captured or not retained; does not prove no request occurred'}
+    finally:
+        c.close()
+
+def main():
+    p=argparse.ArgumentParser()
+    g=p.add_mutually_exclusive_group(required=True)
+    g.add_argument('--status',action='store_true')
+    g.add_argument('--export')
+    for k in sorted(SELECTORS): g.add_argument('--'+k.replace('_','-'))
+    p.add_argument('--internal',action='store_true',help=argparse.SUPPRESS)
+    a=p.parse_args()
+    for k in SELECTORS:
+        v=getattr(a,k)
+        if v is not None and not re.fullmatch(r'[A-Za-z0-9._:/-]{1,256}',v): p.error('invalid selector')
+    if a.export is not None and not re.fullmatch('[0-9a-f]{32}',a.export): p.error('invalid artifact')
+    try:
+        if a.internal:
+            if os.geteuid()!=pwd.getpwnam(ACCOUNT).pw_uid: raise ValueError('archive_account_required')
+            result=query(a)
+            if result is not None: print(json.dumps(result,sort_keys=True))
+            return
+        if os.geteuid()!=0: raise ValueError('sudo_required')
+        account=pwd.getpwnam(ACCOUNT)
+        cmd=['/usr/bin/setpriv','--reuid',str(account.pw_uid),'--regid',str(account.pw_gid),
+             '--clear-groups','--no-new-privs',sys.executable,'-I','-B',str(Path(__file__).resolve()),
+             '--internal',*sys.argv[1:]]
+        env={'PATH':'/usr/bin:/bin','LANG':'C.UTF-8'}
+        if not a.export:
+            raise SystemExit(subprocess.run(cmd,env=env,timeout=30).returncode)
+        # Fixed root-owned export directory prevents path/symlink substitution.
+        target=Path('/var/lib/unified-gateway/raw-exports')
+        if target.is_symlink(): raise ValueError('export_directory_symlink')
+        target.mkdir(mode=0o700,exist_ok=True)
+        st=target.stat()
+        if st.st_uid!=0 or st.st_mode & 0o077: raise ValueError('export_directory_permissions')
+        output=target/(a.export+'.bin')
+        fd=os.open(output,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
+        try:
+            with os.fdopen(fd,'wb') as f:
+                result=subprocess.run(cmd,input=KEY.read_bytes(),stdout=f,stderr=subprocess.PIPE,
+                                      env=env,timeout=60)
+                if result.returncode: raise ValueError('export_verification_failed')
+                f.flush(); os.fsync(f.fileno())
+        except BaseException:
+            output.unlink(missing_ok=True)
+            raise
+        print(json.dumps({'export_file':str(output),'mode':'0600','owner':'root',
+                          'bytes':output.stat().st_size,'sha256':hashlib.sha256(output.read_bytes()).hexdigest()}))
+    except Exception as exc:
+        # Errors never contain plaintext, key material, SQL parameters, or paths.
+        print(json.dumps({'error_class':type(exc).__name__,'error':'archive_query_or_export_failed'}),file=sys.stderr)
+        raise SystemExit(2)
+
+if __name__=='__main__': main()
