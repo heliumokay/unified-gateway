@@ -1,6 +1,17 @@
 # Unified Gateway
 
-Unified Gateway gives agent clients one OpenAI-style endpoint for self-hosted models. You choose the models for context processing, generation and review. The gateway can check a proposed tool call before streaming it back. The client owns tool execution and sends the result back to continue the conversation.
+Unified Gateway was built for developers who use Cursor's custom API to code with their own models (bring your own key, or BYOK). It sits between Cursor and your inference backend. The gateway manages the model's context budget and reviews proposed replies before Cursor sees them. Cursor executes the tools and returns their results. Other agent clients can use the same OpenAI-style endpoint.
+
+## What this looks like in Cursor
+
+Suppose you ask Cursor to fix a checkout bug: an order of exactly $50 should qualify for free shipping. You ask it to change the code and test the boundary. Four things can go wrong along the way.
+
+- **The conversation outgrows the model's context window.** Earlier file reads and test logs can push the next request over the input budget. The gateway checks the token count and, on overflow, can condense eligible completed exchanges while preserving active tool calls and their results. If it cannot fit the request safely, it reports a context error.
+- **The model omits a required tool call.** A turn that requires an edit might come back as prose, or the proposed edit might end halfway through its arguments. The gateway can ask the model to repair the reply before releasing it. If repair fails, Cursor gets an error instead of a partial edit.
+- **The model promises to act.** After reading the checkout code, it replies, “I'll update the threshold and run the tests.” When the user asked for implementation, the review model can flag that reply and request a concrete next action or an explanation of what blocks it. When the user asks only why the boundary is wrong, a text explanation can be a complete answer.
+- **The model repeats work Cursor already returned.** Cursor reads the checkout code, searches for the threshold and reads the test file. The model then requests the same three operations with fresh call IDs. The gateway can match the calls and arguments to the returned batch and withhold it for review. A reread after the file changes can still be approved.
+
+The [author's design note](https://x.com/heliumokay/status/2086327548330577940) explains why the gateway uses code to track what happened and a review model to judge what a reply means.
 
 For long-running tasks, the gateway keeps a local ledger. An exact retry can attach to the same execution step. Clients that send execution, node or branch identifiers should reuse them on reconnect (for example, `X-Cursor-Execution-ID` and `X-Cursor-Branch-ID`). Keep messages, tool definitions and generation parameters unchanged for an exact retry. A new tool result advances the task. The ledger cannot guarantee that an external tool ran exactly once.
 
